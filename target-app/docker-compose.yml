@@ -1,0 +1,49 @@
+networks:
+  lab-net:
+    external: true   # created once with: docker network create lab-net
+
+volumes:
+  target-db-data:
+
+services:
+  target-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop_pw
+      POSTGRES_DB: shopdb
+    volumes:
+      - target-db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5433:5432"   # psql -h localhost -p 5433 -U shop -d shopdb
+    networks: [lab-net]
+
+  target-api:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./api:/app
+    command: sh -c "npm install && npm start"
+    environment:
+      DATABASE_URL: postgres://shop:shop_pw@target-db:5432/shopdb
+      JWT_SECRET: dev-secret-change-me
+      MONITOR_URL: http://monitor-api:5001/ingest
+      PORT: 4000
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on: [target-db]
+    networks: [lab-net]
+
+  target-web:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./web:/app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    environment:
+      VITE_TARGET_URL: http://localhost:4000
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on: [target-api]
+    networks: [lab-net]

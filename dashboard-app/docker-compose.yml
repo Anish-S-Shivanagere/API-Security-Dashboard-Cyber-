@@ -1,0 +1,48 @@
+networks:
+  lab-net:
+    external: true   # created once with: docker network create lab-net
+
+volumes:
+  monitor-db-data:
+
+services:
+  monitor-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mon
+      POSTGRES_PASSWORD: mon_pw
+      POSTGRES_DB: mondb
+    volumes:
+      - monitor-db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5434:5432"   # psql -h localhost -p 5434 -U mon -d mondb
+    networks: [lab-net]
+
+  monitor-api:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./api:/app
+    command: sh -c "npm install && npm start"
+    environment:
+      DATABASE_URL: postgres://mon:mon_pw@monitor-db:5432/mondb
+      TARGET_URL: http://target-api:4000   # reaches the target-app's container directly
+      PORT: 5001
+    ports:
+      - "127.0.0.1:5001:5001"
+    depends_on: [monitor-db]
+    networks: [lab-net]
+
+  dashboard-web:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./web:/app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    environment:
+      VITE_MONITOR_URL: http://localhost:5001
+    ports:
+      - "127.0.0.1:5174:5174"
+    depends_on: [monitor-api]
+    networks: [lab-net]
